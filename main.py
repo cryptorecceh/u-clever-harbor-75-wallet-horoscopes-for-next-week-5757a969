@@ -1,9 +1,9 @@
-#!/usr/bin/env python3
-"""Wallet horoscope entry for make.fun.
+"""Wallet Horoscopes for Next Week — make.fun entry.
 
-Writes one line -- next week's horoscope for a crypto wallet -- to
-$MAKEFUN_OUTPUT_DIR/entry.txt (default /output).
-Pure standard library, deterministic, no network, no randomness, no clock.
+Writes a single horoscope line (at most 20 words) forecasting the
+week ahead for a crypto wallet, to $MAKEFUN_OUTPUT_DIR/entry.txt.
+
+Pure Python standard library only. Deterministic, no network.
 """
 
 import os
@@ -12,77 +12,63 @@ import tempfile
 
 LINE = "The stars say your wallet meets a tall, dark stranger: a gas fee in a trench coat, holding your rent."
 
-MAX_CHARS = 140
-MAX_WORDS = 20
-LINK_MARKERS = ("http://", "https://", "www.")
-
 
 def problems(text):
-    """Return a list of problems with `text`, empty when it is a valid entry."""
+    """Return a list of problems with *text*, empty when it is valid."""
     found = []
     if not text or not text.strip():
-        found.append("empty or whitespace-only")
-    if len(text) > MAX_CHARS:
-        found.append(f"{len(text)} chars exceeds {MAX_CHARS}")
-    if len(text.split()) > MAX_WORDS:
-        found.append(f"{len(text.split())} words exceeds {MAX_WORDS}")
+        found.append("empty")
+    if len(text) > 140:
+        found.append("too long: %d chars (max 140)" % len(text))
+    if len(text.split()) > 20:
+        found.append("too many words: %d (max 20)" % len(text.split()))
     if "\n" in text or "\r" in text:
-        found.append("not a single line")
-    lowered = text.lower()
-    if any(marker in lowered for marker in LINK_MARKERS):
-        found.append("contains a link")
+        found.append("contains newline")
+    if "http://" in text or "https://" in text or "www." in text:
+        found.append("contains link")
     return found
 
 
-def char_count(text):
-    return len(text)
-
-
-def word_count(text):
-    return len(text.split())
-
-
 def write_entry(out_dir):
-    """Validate LINE, write it plus a trailing newline, verify by reading back."""
-    issues = problems(LINE)
-    if issues:
-        raise ValueError("invalid horoscope: " + "; ".join(issues))
+    """Validate LINE and write it (plus a trailing newline) to entry.txt."""
+    bad = problems(LINE)
+    if bad:
+        raise ValueError("invalid line: " + "; ".join(bad))
     os.makedirs(out_dir, exist_ok=True)
-    target = os.path.join(out_dir, "entry.txt")
-    payload = (LINE + "\n").encode("utf-8")
-    with open(target, "wb") as handle:
-        handle.write(payload)
-    with open(target, "rb") as handle:
-        if handle.read() != payload:
-            raise ValueError("read-back mismatch for entry.txt")
-    return target
+    path = os.path.join(out_dir, "entry.txt")
+    data = (LINE + "\n").encode("utf-8")
+    with open(path, "wb") as handle:
+        handle.write(data)
+    with open(path, "rb") as handle:
+        back = handle.read()
+    if back != data:
+        raise IOError("round-trip mismatch writing %s" % path)
+    return path
 
 
 def check():
-    """Print counts and validity; exit code 0 when valid, 1 otherwise."""
-    issues = problems(LINE)
+    """Print counts, verify the line on disk, and report CHECK OK/FAILED."""
+    print("chars: %d" % len(LINE))
+    print("words: %d" % len(LINE.split()))
+    print("line: %s" % LINE)
+    bad = problems(LINE)
+    if bad:
+        print("CHECK FAILED: " + "; ".join(bad))
+        return 1
     here = os.path.dirname(os.path.abspath(__file__))
     horoscope_path = os.path.join(here, "horoscope.txt")
-    if os.path.exists(horoscope_path):
-        with open(horoscope_path, "rb") as handle:
-            if handle.read() != (LINE + "\n").encode("utf-8"):
-                issues.append("horoscope.txt differs from LINE")
-    # Full round-trip: exercise write_entry() in a temp dir and compare the
-    # written bytes against the expected payload, so --check proves the
-    # whole write path, not just the in-memory LINE. Skipped when LINE is
-    # already invalid, so --check still fails gracefully with exit code 1.
-    if not issues:
-        with tempfile.TemporaryDirectory() as tmp:
-            written = write_entry(tmp)
-            with open(written, "rb") as handle:
-                if handle.read() != (LINE + "\n").encode("utf-8"):
-                    issues.append("write_entry round-trip mismatch")
-    print(f"chars: {char_count(LINE)}")
-    print(f"words: {word_count(LINE)}")
-    print(f"line: {LINE}")
-    if issues:
-        print("CHECK FAILED: " + "; ".join(issues))
+    with open(horoscope_path, "rb") as handle:
+        disk = handle.read()
+    if disk != (LINE + "\n").encode("utf-8"):
+        print("CHECK FAILED: horoscope.txt does not match LINE")
         return 1
+    with tempfile.TemporaryDirectory() as tmp:
+        path = write_entry(tmp)
+        with open(path, "rb") as handle:
+            back = handle.read()
+        if back != (LINE + "\n").encode("utf-8"):
+            print("CHECK FAILED: round-trip mismatch")
+            return 1
     print("CHECK OK")
     return 0
 
@@ -91,8 +77,8 @@ def main(argv):
     if "--check" in argv:
         return check()
     out_dir = os.environ.get("MAKEFUN_OUTPUT_DIR", "/output")
-    target = write_entry(out_dir)
-    print(f"wrote {target} ({char_count(LINE)} chars, {word_count(LINE)} words)")
+    path = write_entry(out_dir)
+    print("wrote %s" % path)
     return 0
 
 
